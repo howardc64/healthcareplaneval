@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.31.0] - 2026-11-03
+
+### Changed
+- **macOS-style look in day and night mode.** New light and dark palettes modeled on macOS (system blue accent, grouped-inset cards, soft shadows, SF system font stack), frosted translucent top pane with backdrop blur, segmented-control tabs, macOS-style buttons, focus rings, overlay-style scrollbars, and translucent menus. Calculation and table logic are unchanged.
+- **Bar chart colors follow the macOS system palette.** Normal year is system blue (premium deepest, other costs lighter, medications hatched) and stress year is system orange, replacing the teal and orange-brown shades. Dental is macOS purple. Light and dark mode each have their own tuned shades, and the legend and collapsed summary row use the same colors. Bar corners are slightly rounder.
+
+### Added
+- **Appearance switch (Auto / Light / Dark)** in the toolbar. Auto follows the system setting; the choice is remembered in this browser only and is not part of saved files.
+
 ## [2.30.0] - 2026-10-28
 
 ### Changed
