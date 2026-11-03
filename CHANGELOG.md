@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.31.1] - 2026-11-03
+
+### Changed
+- **HSA tax saving covers every non-premium charge.** In the bar chart the saving is spread over other costs, medications and dental (it no longer empties the medication segment first); the premium is only reduced if the saving exceeds all of them.
+- **The dotted HSA line starts after the dental bar** but stays on the premium / other / medication row, so bar + dental + dotted line ends at the cost before the tax saving. The dashed medical-max box and the "Medical max" value for HSA plans include the dental amount so they line up with it.
+- **Bar chart total** is premium + all out of pocket including dental, after the HSA tax benefit (tooltip spells this out).
+- **Line-item detail:** HSA plans get a "Total (excluding premium) after HSA tax benefit" row and a "Total (with premium) after HSA tax benefit" row under the total, and also show "HSA tax benefit" and "Total after HSA tax benefit" in the summary.
+
 ## [2.31.0] - 2026-11-03
 
 ### Changed

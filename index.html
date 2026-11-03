@@ -66,7 +66,7 @@ header.top{
   & .bdn .sl{line-height:12px}
   & .bd .sl{background:rgba(10,17,31,.7);color:#fff;border-radius:2px;line-height:12px;margin:1px 2px}
   & .sl.hid{visibility:hidden}
-  & .bx{position:absolute;left:0;top:0;bottom:0;width:0;transition:width var(--bar-anim);--hc:var(--w55);background-image:radial-gradient(circle,var(--hc) 0 1.3px,transparent 1.6px);background-size:7px 100%;background-position:0 center;background-repeat:repeat-x;cursor:help}
+  & .bx{position:absolute;left:0;top:0;bottom:0;width:0;transition:width var(--bar-anim),left var(--bar-anim);--hc:var(--w55);background-image:radial-gradient(circle,var(--hc) 0 1.3px,transparent 1.6px);background-size:7px 100%;background-position:0 center;background-repeat:repeat-x;cursor:help}
   & .bm{position:relative;height:14px;box-sizing:border-box;width:0;flex:0 0 auto;border:1px dashed var(--w28);border-left:0;border-radius:0 4px 4px 0;transition:width var(--bar-anim);cursor:help}
   & .bm.off{visibility:hidden}
   & .bmx{flex:0 0 auto;width:84px;text-align:right;font-size:11px;color:var(--w60);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -549,7 +549,7 @@ header.top .b1 .bp,header.top .b2 .bp{box-shadow:inset 0 -1px 0 rgba(0,0,0,.12)}
 
 <script>
 "use strict";
-const APP_VERSION = "2.31.0";
+const APP_VERSION = "2.31.1";
 const STORAGE_KEY = "healthPlanEvaluator.v1";
 
 /* ENGINE START */
@@ -1018,13 +1018,16 @@ function evaluate(state, plan){
     if (ded < minD) r.hsa.warnings.push("Deductible is below the HDHP minimum of " + fmt(minD) + (single ? " (self-only)" : "") + ", so the plan may not be HSA-eligible.");
     if (!(oop > 0) || oop > maxO) r.hsa.warnings.push("Max out-of-pocket is missing or above the HDHP cap of " + fmt(maxO) + (single ? " (self-only)" : "") + ".");
   }
-  /* Bar parts: premium, other (medical, without dental), medications, and dental, which is drawn as its own bar. */
-  const seg = (netv, rx, dentPay) => {
-    const tot = Math.max(netv, 0), prem0 = Math.min(premium, tot), dent = Math.min(Math.max(dentPay, 0), tot - prem0), med = tot - dent;
-    const prem = Math.min(premium, med), rest = med - prem, rxS = Math.min(rx.total, rest);
-    return { tot:tot, med:med, dent:dent, prem:prem, rx:rxS, other:rest - rxS, rxFull:rx.total, rows:rx.rows };
+  /* Bar parts: premium, other (medical, without dental), medications, and dental, which is drawn as its own bar.
+     The HSA tax saving lowers every non-premium charge (other, medications, dental) in proportion; only a saving larger than all of them reaches the premium. */
+  const seg = (rx, dentPay, oop, save) => {
+    const rxG = Math.min(Math.max(rx.total, 0), Math.max(oop, 0)), dG = Math.min(Math.max(dentPay, 0), Math.max(oop, 0)), oG = Math.max(oop - rxG - dG, 0);
+    const pool = oG + rxG + dG, f = pool > 0 ? Math.min(save, pool) / pool : 0, over = Math.max(save - pool, 0);
+    const prem = Math.max(premium - over, 0), other = oG * (1 - f), rxS = rxG * (1 - f), dent = dG * (1 - f);
+    return { prem:prem, other:other, rx:rxS, dent:dent, med:prem + other + rxS, tot:prem + other + rxS + dent, otherG:oG, rxG:rxG, dentG:dG, f:f, save:save, rxFull:rx.total, rows:rx.rows };
   };
-  r.seg1 = seg(r.net, rxShare(setBase, N), setBase.dental.pay); r.seg2 = seg(r.netStress, rxShare(setAll, all), setAll.dental.pay);
+  r.seg1 = seg(rxShare(setBase, N), setBase.dental.pay, oopBase, r.hsa ? r.hsa.saveOnSpend : 0);
+  r.seg2 = seg(rxShare(setAll, all), setAll.dental.pay, oopAll, r.hsa ? r.hsa.saveOnSpendStress : 0);
   r.tip = buildTips(state, r);
   return r;
 }
@@ -1130,35 +1133,35 @@ function buildTips(state, r){
   T.totalGross = "PCP " + m(u.pcp) + " + specialist " + m(u.spec) + " + procedures " + m(u.proc) + " + imaging " + m(u.imaging) + " + blood work " + m(u.blood) + " + X-ray " + m(u.xray) + " + urgent care " + m(u.uc) + " + medications " + m(u.rx) + " + dental " + m(u.dental) + " = " + m(u.total) + "\n(Every listed price paid in full: no deductible, copay, coinsurance or cap.)";
   T.oopBase = insExplain(r.setBase);
   T.segPrem = "Premium: " + premText(p, r) + "\n(Paid whether or not you use care.)";
-  const segOop = (oop, save, label, sg) => "Other out of pocket (" + label + "): care costs you pay " + m(oop) + " − medications " + m(sg.rxFull) + (r.setBase.dental.rows.length ? " − dental " + m(r.setBase.dental.pay) : "") + " = " + m(Math.max(oop - sg.rxFull - r.setBase.dental.pay, 0)) + (r.hsa ? "\n− HSA tax deduction " + m(save) + " = " + m(sg.other) : "") + "\n(Deductible, copays and coinsurance for everything except medications and dental, up to the out-of-pocket maximum. Dental is drawn as its own bar below.)";
+  const segOop = (oop, save, label, sg) => "Other out of pocket (" + label + "): care costs you pay " + m(oop) + " − medications " + m(sg.rxFull) + (r.setBase.dental.rows.length ? " − dental " + m(r.setBase.dental.pay) : "") + " = " + m(Math.max(oop - sg.rxFull - r.setBase.dental.pay, 0)) + (r.hsa ? "\n− its share of the HSA tax deduction " + m(sg.otherG - sg.other) + " = " + m(sg.other) + "\n(The " + m(save) + " deduction is spread over all non-premium charges: other costs, medications and dental.)" : "") + "\n(Deductible, copays and coinsurance for everything except medications and dental, up to the out-of-pocket maximum. Dental is drawn as its own bar below.)";
   const segRx = (label, sg) => {
     const L = ["Medications (" + label + "): you pay " + m(sg.rxFull) + " of the " + m(sg.rows.reduce((a, x) => a + x.S, 0)) + " total medication cost"];
     sg.rows.forEach(x => L.push("  " + x.label + ": " + x.n + " fill(s), price " + m(x.S) + ", you pay " + m(x.pay)));
     if (!sg.rows.length) L.push("  No medications entered.");
-    if (sg.rx < sg.rxFull - 0.005) L.push("Shown in the bar: " + m(sg.rx) + " (the HSA tax deduction lowers the other segments first, then this one).");
+    if (sg.rx < sg.rxFull - 0.005) L.push("Shown in the bar: " + m(sg.rx) + " (after this segment's share of the HSA tax deduction).");
     L.push("(Medication copays and coinsurance, with the deductible and out-of-pocket maximum applied across all care.)");
     return L.join("\n");
   };
   /* short tips for the bars in the blue pane */
   const pbm = num(r.partB), mo = num(p.premium.monthly);
   T.bPrem = "Premium " + m(r.premium) + ": " + m(mo) + "/mo plan" + (pbm ? " + " + m(pbm) + "/mo Part B" : "") + " × 12" + (r.enr > 1 ? " × " + r.enr + " people" : "");
-  const bOop = (sg, save) => "Other out of pocket " + m(sg.other) + "\n(medical care except medications and dental" + (r.hsa ? ", after the " + m(save) + " HSA tax saving" : "") + ")";
+  const bOop = (sg, save) => "Other out of pocket " + m(sg.other) + "\n(medical care except medications and dental" + (r.hsa ? ", after its share of the " + m(save) + " HSA tax saving" : "") + ")";
   T.bOop1 = bOop(r.seg1, r.hsa ? r.hsa.saveOnSpend : 0); T.bOop2 = bOop(r.seg2, r.hsa ? r.hsa.saveOnSpendStress : 0);
-  const bRx = sg => "Medications: you pay " + m(sg.rx) + (sg.rxFull - sg.rx > 0.005 ? " of " + m(sg.rxFull) : "");
+  const bRx = sg => "Medications: you pay " + m(sg.rx) + (sg.rxFull - sg.rx > 0.005 ? " of " + m(sg.rxFull) + (r.hsa ? " (after its share of the HSA tax saving)" : "") : "");
   T.bRx1 = bRx(r.seg1); T.bRx2 = bRx(r.seg2);
   const dn = r.setBase.dental;
-  T.bDent = "Dental: you pay " + m(dn.pay) + (dn.S - dn.pay > 0.005 ? " of " + m(dn.S) : "") + (dn.over > 0 ? " (" + m(dn.over) + " is above the annual max)" : "") + "\nNot in the medical max.";
-  T.bHsa1 = r.hsa ? "HSA tax saving " + m(r.hsa.saveOnSpend) + " (already taken off the bar)" : "";
-  T.bHsa2 = r.hsa ? "HSA tax saving " + m(r.hsa.saveOnSpendStress) + " (already taken off the bar)" : "";
-  T.bTot1 = "Total " + m(r.net) + " = premium " + m(r.premium) + " + out of pocket " + m(r.oopBase) + (r.hsa ? " − HSA saving " + m(r.hsa.saveOnSpend) : "");
-  T.bTot2 = "Total " + m(r.netStress) + " = premium " + m(r.premium) + " + out of pocket " + m(r.oopAll) + (r.hsa ? " − HSA saving " + m(r.hsa.saveOnSpendStress) : "");
+  T.bDent = "Dental: you pay " + m(dn.pay) + (dn.S - dn.pay > 0.005 ? " of " + m(dn.S) : "") + (dn.over > 0 ? " (" + m(dn.over) + " is above the annual max)" : "") + (r.hsa && r.seg1.dentG - r.seg1.dent > 0.005 ? "\nShown in the bar: " + m(r.seg1.dent) + " after its share of the HSA tax saving." : "") + "\nNot in the medical max.";
+  T.bHsa1 = r.hsa ? "HSA tax saving " + m(r.hsa.saveOnSpend) + " (already taken off the bar: premium excluded, it reduces other costs, medications and dental)" : "";
+  T.bHsa2 = r.hsa ? "HSA tax saving " + m(r.hsa.saveOnSpendStress) + " (already taken off the bar: premium excluded, it reduces other costs, medications and dental)" : "";
+  T.bTot1 = "Total " + m(r.net) + " = premium " + m(r.premium) + " + out of pocket incl. dental " + m(r.oopBase) + (r.hsa ? " − HSA saving " + m(r.hsa.saveOnSpend) : "");
+  T.bTot2 = "Total " + m(r.netStress) + " = premium " + m(r.premium) + " + out of pocket incl. dental " + m(r.oopAll) + (r.hsa ? " − HSA saving " + m(r.hsa.saveOnSpendStress) : "");
   T.segOop1 = segOop(r.oopBase, r.hsa ? r.hsa.saveOnSpend : 0, "normal year", r.seg1);
   T.segOop2 = segOop(r.oopAll, r.hsa ? r.hsa.saveOnSpendStress : 0, "normal year + stress", r.seg2);
   T.segRx1 = segRx("normal year", r.seg1);
   T.segRx2 = segRx("normal year + stress", r.seg2);
   if (r.hsa){
-    T.segHsa1 = "HSA tax deduction: " + m(r.hsa.saveOnSpend) + " (normal year)\nNot counted in the total. The solid bar is already reduced by it; the hatched area shows what it saved you.";
-    T.segHsa2 = "HSA tax deduction: " + m(r.hsa.saveOnSpendStress) + " (normal year + stress)\nNot counted in the total. The solid bar is already reduced by it; the hatched area shows what it saved you.";
+    T.segHsa1 = "HSA tax deduction: " + m(r.hsa.saveOnSpend) + " (normal year)\nNot counted in the total. The solid bar is already reduced by it; the dotted line shows what it saved you.";
+    T.segHsa2 = "HSA tax deduction: " + m(r.hsa.saveOnSpendStress) + " (normal year + stress)\nNot counted in the total. The solid bar is already reduced by it; the dotted line shows what it saved you.";
   }
   T.completeGross = "Premium " + m(r.premium) + " + other costs with no deductible limit " + m(u.total) + " = " + m(r.completeGross);
   T.complete = "Premium " + m(r.premium) + " + other costs with deductible " + m(r.oopBase) + " = " + m(r.complete);
@@ -1684,6 +1687,7 @@ function detTips(L, x, d){
   T.ins = "Base cost " + m(L.S) + " − you pay " + m(d.pay) + " = " + m(d.ins);
   return T;
 }
+const T_hsa = r => r.tip.hsaSave, T_hsaStress = r => r.tip.hsaSaveStress;
 function renderDetail(){
   const box = $("detailBox");
   if (!state.plans.length){ box.innerHTML = '<p class="hint">No plans yet. Add a plan or load the example, then come back here.</p>'; return; }
@@ -1718,10 +1722,15 @@ function renderDetail(){
   });
   if (!nrows) rows = '<tr><td colspan="8" class="l">No services or medications are planned. Enter your annual needs in Household of the Evaluator tab.</td></tr>';
   const adj = x.capped - x.raw;
+  const hsaOut = r.isHsa ? (stress ? r.hsa.saveOnSpendStress : r.hsa.saveOnSpend) : 0;
+  const hsaRow = r.isHsa ? '<tr class="total"><th class="l">Total (excluding premium) after HSA tax benefit</th><td></td><td></td><td></td><td></td><td></td>' + cell(m(x.total - hsaOut), "", "Total excluding premium " + m(x.total) + " − HSA tax benefit " + m(hsaOut) + " = " + m(x.total - hsaOut) + "\n(" + (stress ? T_hsaStress(r) : T_hsa(r)).split("\n")[0] + ")") + "<td></td></tr>" +
+    '<tr class="total"><th class="l">Total (with premium) after HSA tax benefit</th><td></td><td></td><td></td><td></td><td></td>' + cell(m(r.premium + x.total - hsaOut), "", "Premium " + m(r.premium) + " + total excluding premium " + m(x.total) + " − HSA tax benefit " + m(hsaOut) + " = " + m(r.premium + x.total - hsaOut)) + "<td></td></tr>" : "";
   const rxRow = x.rxOver > 0 ? '<tr class="cap"><th class="l">Prescription out-of-pocket cap of ' + m(x.R) + ' reached: reduction</th><td></td><td></td><td></td><td></td><td></td>' + cell(m(-x.rxOver), "", "What you would pay for medications " + m(x.rxRaw) + " − prescription out-of-pocket cap " + m(x.R) + " = " + m(x.rxOver) + " over the cap.\nYou pay only " + m(x.rxRaw - x.rxOver) + " for medications, so " + m(x.rxOver) + " moves to the insurer.") + cell("+" + m(x.rxOver), "", "Amount over the prescription out-of-pocket cap that insurance picks up instead of you = " + m(x.rxOver)) + "</tr>" : "";
   const foot = rxRow + (x.M > 0 && adj < 0 ? '<tr class="cap"><th class="l">Out-of-pocket maximum of ' + m(x.M) + ' reached: reduction</th><td></td><td></td><td></td><td></td><td></td>' + cell(m(adj), "", "Your payments before the cap " + m(x.raw) + " − out-of-pocket maximum " + m(x.M) + " = " + m(x.raw - x.M) + " over the cap.\nYou pay only " + m(x.capped) + " (plus anything not covered), so " + m(-adj) + " moves to the insurer.") + cell("+" + m(-adj), "", "Amount over the out-of-pocket maximum that insurance picks up instead of you = " + m(-adj)) + "</tr>" : "") +
-    '<tr class="total"><th class="l">Total (excluding premium)</th><td></td><td></td>' + cell(m(x.gross), "", "Sum of all base costs = " + m(x.gross)) + "<td></td>" + cell(m(x.dedPart + x.dental.ded), "", (x.dental.ded > 0 ? "Dental deductible used " + m(x.dental.ded) + " + medical " : "") + "Deductible used = " + m(x.dedPart) + (x.split ? " (medical " + m(x.dedMed) + " of " + m(x.Dm) + " + drugs " + m(x.dedRx) + " of " + m(x.Dr) + ", separate deductibles)" : " of " + m(x.D) + " (the lesser of the deductible and the allowed price of services it applies to, " + m(x.S) + ")")) + cell(m(x.total), "", "Copays and coinsurance from the first dollar " + m(x.first) + " + deductible used " + m(x.dedPart) + " + cost share after the deductible " + m(x.after) + " = " + m(x.rawPre) + (x.rxOver > 0 ? "\nLess the prescription out-of-pocket cap reduction " + m(x.rxOver) + " = " + m(x.raw) : "") + (x.M > 0 ? "\nLimited to the out-of-pocket maximum " + m(x.M) + " = " + m(x.capped) : "") + (x.nc > 0 ? "\n+ not covered, paid in full " + m(x.nc) : "") + (x.dental.rows.length ? "\n+ dental " + m(x.dental.pay) + " (own deductible and annual maximum; outside the out-of-pocket maximum)" : "") + (x.nc > 0 || x.dental.rows.length ? "\n= " + m(x.total) : "")) + cell(m(x.gross - x.total), "", "Total base cost " + m(x.gross) + " − you pay " + m(x.total) + " = " + m(x.gross - x.total)) + "</tr>";
+    '<tr class="total"><th class="l">Total (excluding premium)</th><td></td><td></td>' + cell(m(x.gross), "", "Sum of all base costs = " + m(x.gross)) + "<td></td>" + cell(m(x.dedPart + x.dental.ded), "", (x.dental.ded > 0 ? "Dental deductible used " + m(x.dental.ded) + " + medical " : "") + "Deductible used = " + m(x.dedPart) + (x.split ? " (medical " + m(x.dedMed) + " of " + m(x.Dm) + " + drugs " + m(x.dedRx) + " of " + m(x.Dr) + ", separate deductibles)" : " of " + m(x.D) + " (the lesser of the deductible and the allowed price of services it applies to, " + m(x.S) + ")")) + cell(m(x.total), "", "Copays and coinsurance from the first dollar " + m(x.first) + " + deductible used " + m(x.dedPart) + " + cost share after the deductible " + m(x.after) + " = " + m(x.rawPre) + (x.rxOver > 0 ? "\nLess the prescription out-of-pocket cap reduction " + m(x.rxOver) + " = " + m(x.raw) : "") + (x.M > 0 ? "\nLimited to the out-of-pocket maximum " + m(x.M) + " = " + m(x.capped) : "") + (x.nc > 0 ? "\n+ not covered, paid in full " + m(x.nc) : "") + (x.dental.rows.length ? "\n+ dental " + m(x.dental.pay) + " (own deductible and annual maximum; outside the out-of-pocket maximum)" : "") + (x.nc > 0 || x.dental.rows.length ? "\n= " + m(x.total) : "")) + cell(m(x.gross - x.total), "", "Total base cost " + m(x.gross) + " − you pay " + m(x.total) + " = " + m(x.gross - x.total)) + "</tr>" + hsaRow;
   const prem = r.premium, you = x.total;
+  const hsaSave = r.isHsa ? (stress ? r.hsa.saveOnSpendStress : r.hsa.saveOnSpend) : 0, hsaNet = stress ? r.netStress : r.net;
+  const hsaTip = r.isHsa ? (stress ? T_hsaStress(r) : T_hsa(r)) : "";
   box.innerHTML =
     '<div class="detsum"><div class="lead"><b>' + esc(pn(plan) || "Plan") + "</b>" + (r.isHsa ? " (HSA-eligible)" : "") + " · " + (stress ? "Normal year + stress scenario" : "Normal year") + "</div>" +
       "<div>" + (x.split ? "Deductibles: medical " + (x.Dm > 0 ? m(x.dedMed) + " used of " + m(x.Dm) : "none") + " · drugs " + (x.Dr > 0 ? m(x.dedRx) + " used of " + m(x.Dr) : "none") : "Deductible: " + (x.D > 0 ? m(x.dedPart) + " used of " + m(x.D) : "none entered")) + "</div>" +
@@ -1729,7 +1738,9 @@ function renderDetail(){
       (x.dental.rows.length ? "<div>Dental: " + (x.dental.D > 0 ? "deductible " + m(x.dental.ded) + " used of " + m(x.dental.D) : "no deductible") + " · annual max " + (x.dental.Mx > 0 ? m(x.dental.Mx) + " (plan pays " + m(x.dental.planPaid) + ")" : "none entered") + " · you pay " + m(x.dental.pay) + "</div>" : "") +
       (x.split ? "<div>Max out-of-pocket, drugs: " + (x.R > 0 ? m(x.R) + " (you pay " + m(x.rxRaw - x.rxOver) + ")" : "none entered") + "</div>" : "") +
       "<div data-tip=\"" + esc(premText(plan, r)) + "\" tabindex=\"0\">Premium: " + m(prem) + " / yr</div>" +
-      "<div class=\"pay\" data-tip=\"" + esc("Premium " + m(prem) + " + what you pay " + m(you) + " = " + m(prem + you)) + "\" tabindex=\"0\">You pay + premium: <b>" + m(prem + you) + "</b></div></div>" +
+      "<div class=\"pay\" data-tip=\"" + esc("Premium " + m(prem) + " + what you pay " + m(you) + " = " + m(prem + you)) + "\" tabindex=\"0\">You pay + premium: <b>" + m(prem + you) + "</b></div>" +
+      (r.isHsa ? "<div data-tip=\"" + esc(hsaTip) + "\" tabindex=\"0\">HSA tax benefit: −" + m(hsaSave) + "</div>" +
+        "<div class=\"pay\" data-tip=\"" + esc("You pay + premium " + m(prem + you) + " − HSA tax benefit " + m(hsaSave) + " = " + m(hsaNet)) + "\" tabindex=\"0\">Total after HSA tax benefit: <b>" + m(hsaNet) + "</b></div>" : "") + "</div>" +
     '<div class="tablewrap"><table class="res det"><thead><tr><th class="l">Service / medication</th><th>Units</th><th>Base cost each</th><th>Base cost total</th><th class="l">Insurance coverage</th><th>Deductible used</th><th>You pay</th><th>Insurance pays</th></tr></thead><tbody>' +
     rows + foot + "</tbody></table></div>" +
     '<p class="hint mt10">Base cost is the allowed price: the plan\'s own Evaluator price, else your Plan default, else the copay. “Deductible used” is the part of your payment that goes toward the deductible. Services that are not covered are paid in full and sit outside the out-of-pocket maximum. Dental has its own deductible and annual maximum and also sits outside the medical out-of-pocket maximum.</p>';
@@ -1842,6 +1853,8 @@ function tweenNumber(el, to){
 }
 const mr = set => set.M > 0 ? Math.max(set.M - set.capped, 0) : 0, mr1 = e => mr(e.setBase), mr2 = e => mr(e.setAll);
 const sv1 = e => e.isHsa ? e.hsa.saveOnSpend : 0, sv2 = e => e.isHsa ? e.hsa.saveOnSpendStress : 0;
+/* HSA plans: the dotted tax-saving line starts after the dental bar (dental is drawn under the main bar, ending at med + dental) */
+const dof1 = e => e.isHsa ? e.seg1.dent : 0, dof2 = e => e.isHsa ? e.seg2.dent : 0;
 function ensureSel(){
   if (!state.plans.some(p => String(p.id) === String(ui.planId))) ui.planId = state.plans.length ? String(state.plans[0].id) : "";
   if (ui.scen !== "stress" || !state.view.showStress) ui.scen = "normal";
@@ -1916,7 +1929,7 @@ function renderBars(evs){
   if (!box.querySelector(".legend")){
     box.innerHTML = legendHtml();
   }
-  const maxV = Math.max.apply(null, evs.map(e => Math.max(e.seg1.med + sv1(e) + mr1(e), e.net, state.view.showStress ? Math.max(e.seg2.med + sv2(e) + mr2(e), e.netStress) : 0, 1)));
+  const maxV = Math.max.apply(null, evs.map(e => Math.max(e.seg1.med + dof1(e) + sv1(e) + mr1(e), e.net, state.view.showStress ? Math.max(e.seg2.med + dof2(e) + sv2(e) + mr2(e), e.netStress) : 0, 1)));
   const rows = {};
   box.querySelectorAll(".brow").forEach(r => { rows[r.dataset.pid] = r; });
   const keep = {};
@@ -1952,15 +1965,17 @@ function renderBars(evs){
       r.querySelector(".bx" + a[0]).dataset.tip = a[5] || "";
       const set = a[0] === "1" ? e.setBase : e.setAll, rem = mr(set);
       const mx = r.querySelector(".bmx" + a[0]);
-      mx.textContent = set.M > 0 ? fmt(e.premium + set.nc + set.M) : "no max";
-      const mxTip = "Medical max " + fmt(e.premium + set.nc + set.M) + " = premium " + fmt(e.premium) + " + out-of-pocket max " + fmt(set.M) + (set.nc > 0 ? " + not covered " + fmt(set.nc) : "") + "\nDental not included.";
+      const dOff = e.isHsa ? set.dental.pay : 0, mxv = e.premium + set.nc + set.M + dOff;
+      mx.textContent = set.M > 0 ? fmt(mxv) : "no max";
+      const mxTip = "Medical max " + fmt(e.premium + set.nc + set.M) + " = premium " + fmt(e.premium) + " + out-of-pocket max " + fmt(set.M) + (set.nc > 0 ? " + not covered " + fmt(set.nc) : "") + (dOff > 0 ? "\n+ dental " + fmt(dOff) + " (outside the max, but stacked in this bar so the dotted HSA line can start after it) = " + fmt(mxv) : "\nDental not included.");
       mx.dataset.tip = set.M > 0 ? mxTip : "No out-of-pocket maximum entered.";
       r.querySelector(".bm" + a[0]).dataset.tip = set.M > 0 ? "Room left before the medical max: " + fmt(rem) : "";
     });
     r._w1 = r._wm1; r._w2 = r._wm2;
-    [["1", sv1(e), mr1(e)], ["2", sv2(e), mr2(e)]].forEach(a => {
-      const tot = a[1] + a[2];
+    [["1", sv1(e), mr1(e), dof1(e)], ["2", sv2(e), mr2(e), dof2(e)]].forEach(a => {
+      const tot = a[3] + a[1] + a[2];
       r["_m" + a[0]] = (tot / maxV * 100).toFixed(1) + "%";
+      r["_xl" + a[0]] = tot > 0 ? (a[3] / tot * 100).toFixed(1) + "%" : "0%";
       r["_x" + a[0]] = tot > 0 ? (a[1] / tot * 100).toFixed(1) + "%" : "0%";
       r["_mo" + a[0]] = tot <= 0; r["_xo" + a[0]] = a[1] <= 0;
     });
@@ -1974,7 +1989,7 @@ function renderBars(evs){
   const have = Array.prototype.map.call(box.querySelectorAll(".brow"), r => r.dataset.pid).join(",");
   if (want !== have) sorted.forEach(e => box.appendChild(rows[String(e.plan.id)]));
   /* new rows start at 0 and grow; existing rows glide from their old width to the new one */
-  const apply = () => evs.forEach(e => { const r = rows[String(e.plan.id)]; ["1", "2"].forEach(k => { r.querySelector(".b" + k + " .bp").style.width = r["_p" + k]; r.querySelector(".b" + k + " .bo").style.width = r["_o" + k]; r.querySelector(".b" + k + " .bd").style.width = r["_d" + k]; }); r.querySelector(".b1").style.width = r._w1; r.querySelector(".b2").style.width = r._w2; ["1", "2"].forEach(k => { r.querySelector(".s" + k + " .bdsp").style.width = r["_wm" + k]; r.querySelector(".bdn" + k).style.width = r["_wd" + k]; r.querySelector(".bdn" + k).classList.toggle("off", r["_do" + k]); }); ["1", "2"].forEach(k => { const m = r.querySelector(".bm" + k), x = r.querySelector(".bx" + k); m.style.width = r["_m" + k]; m.classList.toggle("off", r["_mo" + k]); x.style.width = r["_x" + k]; x.classList.toggle("off", r["_xo" + k]); }); });
+  const apply = () => evs.forEach(e => { const r = rows[String(e.plan.id)]; ["1", "2"].forEach(k => { r.querySelector(".b" + k + " .bp").style.width = r["_p" + k]; r.querySelector(".b" + k + " .bo").style.width = r["_o" + k]; r.querySelector(".b" + k + " .bd").style.width = r["_d" + k]; }); r.querySelector(".b1").style.width = r._w1; r.querySelector(".b2").style.width = r._w2; ["1", "2"].forEach(k => { r.querySelector(".s" + k + " .bdsp").style.width = r["_wm" + k]; r.querySelector(".bdn" + k).style.width = r["_wd" + k]; r.querySelector(".bdn" + k).classList.toggle("off", r["_do" + k]); }); ["1", "2"].forEach(k => { const m = r.querySelector(".bm" + k), x = r.querySelector(".bx" + k); m.style.width = r["_m" + k]; m.classList.toggle("off", r["_mo" + k]); x.style.width = r["_x" + k]; x.style.left = r["_xl" + k]; x.classList.toggle("off", r["_xo" + k]); }); });
   requestAnimationFrame(fitBarLabels);
   let ax = box.querySelector(".baxis");
   if (!ax){ ax = document.createElement("div"); ax.className = "baxis"; ax.innerHTML = '<div></div><div class="ax"></div>'; }
