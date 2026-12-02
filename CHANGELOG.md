@@ -2,22 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [2.31.1] - 2026-11-03
-
-### Changed
-- **HSA tax saving covers every non-premium charge.** In the bar chart the saving is spread over other costs, medications and dental (it no longer empties the medication segment first); the premium is only reduced if the saving exceeds all of them.
-- **The dotted HSA line starts after the dental bar** but stays on the premium / other / medication row, so bar + dental + dotted line ends at the cost before the tax saving. The dashed medical-max box and the "Medical max" value for HSA plans include the dental amount so they line up with it.
-- **Bar chart total** is premium + all out of pocket including dental, after the HSA tax benefit (tooltip spells this out).
-- **Line-item detail:** HSA plans get a "Total (excluding premium) after HSA tax benefit" row and a "Total (with premium) after HSA tax benefit" row under the total, and also show "HSA tax benefit" and "Total after HSA tax benefit" in the summary.
-
-## [2.31.0] - 2026-11-03
-
-### Changed
-- **macOS-style look in day and night mode.** New light and dark palettes modeled on macOS (system blue accent, grouped-inset cards, soft shadows, SF system font stack), frosted translucent top pane with backdrop blur, segmented-control tabs, macOS-style buttons, focus rings, overlay-style scrollbars, and translucent menus. Calculation and table logic are unchanged.
-- **Bar chart colors follow the macOS system palette.** Normal year is system blue (premium deepest, other costs lighter, medications hatched) and stress year is system orange, replacing the teal and orange-brown shades. Dental is macOS purple. Light and dark mode each have their own tuned shades, and the legend and collapsed summary row use the same colors. Bar corners are slightly rounder.
+## [2.31.0] - 2026-12-01
 
 ### Added
-- **Appearance switch (Auto / Light / Dark)** in the toolbar. Auto follows the system setting; the choice is remembered in this browser only and is not part of saved files.
+- **Three specialist procedure levels: low, medium and high cost.** Each has its own yearly count in Household (*Specialist procedures, low / medium / high cost*), its own price in Plan defaults and its own price under a plan's Evaluator prices (`specialist_procedure_low`, `specialist_procedure_med`, `specialist_procedure_high`). A plan's own price wins over the Plan default, as for every other service. The results keep one "Specialist procedures" row (the sum of the three); its tooltip and Line-item detail list each level on its own line. The example now uses one procedure of each level.
+
+### Changed
+- **Older files still open and give the same results.** The single procedure count, Plan defaults price and plan Evaluator price (including `specialist_procedure` in plan files) are carried over as the *medium* level, and the low and high levels start empty.
 
 ## [2.30.0] - 2026-10-28
 
